@@ -1,0 +1,65 @@
+
+name: Static Website CI
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and Test Docker Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Verify project files
+        run: |
+          test -f Dockerfile
+          test -f nginx.conf
+          test -f app/index.html
+          echo "Project files verified"
+
+      - name: Build Docker image
+        run: |
+          docker build -t static-site:ci .
+
+      - name: Run website container
+        run: |
+          docker run -d \
+            --name static-site-test \
+            -p 8080:80 \
+            static-site:ci
+
+      - name: Test website health endpoint
+        run: |
+          for i in {1..10}; do
+            if curl --fail http://localhost:8080/health; then
+              echo "Health check passed"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          docker logs static-site-test
+          exit 1
+
+      - name: Test homepage
+        run: |
+          curl --fail http://localhost:8080/ | grep -qi "<html"
+          echo "Homepage test passed"
+
+      - name: Cleanup test container
+        if: always()
+        run: docker rm -f static-site-test || true
